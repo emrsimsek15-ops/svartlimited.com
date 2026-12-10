@@ -43,7 +43,15 @@ export const tr = {
     data: 'Veri', export: 'Yedeği dışa aktar (JSON)', import: 'Yedeği içe aktar', importDone: 'Yedek içe aktarıldı', importFailed: 'Geçersiz yedek dosyası', exportHint: 'Yedeğe kimlik bilgileri ve token’lar dahil edilmez.',
     wipe: 'Tüm verileri sil', wipeConfirm: 'Bu cihazdaki TÜM veriler (işlemler, günlük, ayarlar, kimlik bilgileri) silinecek. Geri alınamaz. Devam edilsin mi?',
     debug: 'Hata ayıklama görünümü', debugHint: 'Ham deal’leri hesaplanan net değerle yan yana gösterir.', version: 'Sürüm',
-    oauthCorsFailed: 'Token değişimi tarayıcıda engellendi (CORS). Lütfen token’ları Playground’dan alıp elle girin.', oauthStateMismatch: 'OAuth durumu eşleşmedi, lütfen tekrar deneyin.', oauthSuccess: 'cTrader hesabına bağlanıldı',
+    oauthCorsFailed: 'cTrader son adımı tarayıcıdan yaptırmıyor. Ayarlar’daki 3 kısa adımla bağlanın; bir kez yapmanız yeterli.',
+    guideTitle: 'Playground ile bağlan (bir kerelik)',
+    guideSteps: [
+      'Open API portalını açın ve uygulamanızın yanındaki “Playground” düğmesine basın.',
+      'İzin olarak “trading”i seçip token alın; cTrader hesabınızla giriş yapıp izin verin.',
+      'Gösterilen “Access token” ve “Refresh token”ı kopyalayıp aşağıya yapıştırın, “Bağlan”a basın.',
+    ],
+    guideNote: 'Bundan sonra token’ı uygulama kendisi yeniler; bu adımı tekrarlamanız gerekmez.',
+    openPortal: 'Open API portalını aç', connectTokens: 'Bağlan', connectingTokens: 'Bağlanıyor…', tokensConnected: 'Bağlandı: {n} hesap bulundu, işlemler çekiliyor.', needCredentials: 'Önce Client ID ve Client Secret’ı girin.', oauthStateMismatch: 'OAuth durumu eşleşmedi, lütfen tekrar deneyin.', oauthSuccess: 'cTrader hesabına bağlanıldı',
   },
   sync: {
     connecting: 'Bağlanıyor…', authApp: 'Uygulama doğrulanıyor…', authAccount: 'Hesap doğrulanıyor…', symbols: 'Semboller alınıyor…', positions: 'Açık pozisyonlar alınıyor…', history: 'Geçmiş alınıyor…', cashflow: 'Para hareketleri alınıyor…', done: 'Güncel', idle: 'Beklemede',

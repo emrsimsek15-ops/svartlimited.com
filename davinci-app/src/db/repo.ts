@@ -47,6 +47,10 @@ export async function getTokens(): Promise<Tokens | null> {
 export async function saveTokens(t: Tokens) {
   await db.kv.put({ key: 'ctrader.tokens', value: t });
 }
+export async function clearTokens() {
+  await db.kv.delete('ctrader.tokens');
+}
+
 export async function wipeCredentials() {
   await db.kv.bulkDelete(['ctrader.credentials', 'ctrader.tokens', 'ctrader.oauthState']);
 }
