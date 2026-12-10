@@ -32,6 +32,11 @@ export interface RawDeal {
   closePositionDetail?: RawClosePositionDetail;
   label?: string;
   comment?: string;
+  /**
+   * MetaTrader 5 only: the amounts this deal booked to the balance (integer units at moneyDigits).
+   * MT5 charges commission on entry deals too, so a position's net is the sum over ALL its deals.
+   */
+  realized?: { profit: number; swap: number; commission: number; fee: number };
 }
 
 export type Side = 'buy' | 'sell';
@@ -82,7 +87,7 @@ export interface Account {
   id: number; // ctidTraderAccountId
   traderLogin?: number;
   broker: string;
-  environment: 'demo' | 'live' | 'sample';
+  environment: 'demo' | 'live' | 'sample' | 'mt5';
   currency: string;
   moneyDigits: number;
   balanceU?: number;

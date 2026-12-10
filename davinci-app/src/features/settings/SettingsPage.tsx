@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Bug, Copy, Download, Link2, RefreshCw, Trash2, Upload } from 'lucide-react';
+import { Bug, CheckCircle2, Copy, Download, Link2, RefreshCw, Trash2, Upload } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { formatDistanceToNowStrict } from 'date-fns';
@@ -14,6 +14,7 @@ import { useUI } from '../../store/ui';
 import { redirectUri, startOAuth } from '../../ctrader/oauth';
 import { disconnect, loadAccountList, requestSync } from '../../ctrader/controller';
 import { deviceTimezone } from '../../lib/time';
+import { Mt5Error, clearMt5Config, getMt5Config, saveMt5Config, testMt5, type Mt5Config } from '../../mt5/sync';
 import { fromUnits } from '../../lib/money';
 import { formatMoney } from '../../lib/format';
 
@@ -25,6 +26,7 @@ export default function SettingsPage() {
       <PageHeader title={S.title} />
       <div className="flex flex-col gap-4">
         <ConnectionSection />
+        <Mt5Section />
         <AccountsSection />
         <PreferencesSection />
         <DataSection />
@@ -125,6 +127,58 @@ function ConnectionSection() {
   );
 }
 
+function Mt5Section() {
+  const toast = useUI((s) => s.showToast);
+  const saved = useLiveQuery(getMt5Config, []);
+  const [cfg, setCfg] = useState<Mt5Config>({ apiUrl: '', readKey: '' });
+  const [testing, setTesting] = useState(false);
+  useEffect(() => {
+    if (saved) setCfg(saved);
+  }, [saved]);
+  const test = async () => {
+    setTesting(true);
+    try {
+      await testMt5(cfg);
+      await saveMt5Config(cfg);
+      toast(S.mt5TestOk);
+      void requestSync();
+    } catch (e) {
+      toast(errorText(e instanceof Mt5Error ? e.code : 'MT5_NETWORK'), 'err');
+    } finally {
+      setTesting(false);
+    }
+  };
+  return (
+    <Section title={S.mt5} hint={S.mt5Hint}>
+      <div className="flex items-center gap-2 text-[13px]">
+        <span className={`h-2 w-2 rounded-full ${saved ? 'bg-profit' : 'bg-faint'}`} />
+        <span>{saved ? S.mt5Connected : S.mt5NotConnected}</span>
+      </div>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <Field label={S.mt5ApiUrl}>
+          <input className="input" type="url" inputMode="url" autoComplete="off" spellCheck={false} placeholder={S.mt5ApiUrlPlaceholder} value={cfg.apiUrl} onChange={(e) => setCfg({ ...cfg, apiUrl: e.target.value })} />
+        </Field>
+        <Field label={S.mt5ReadKey}>
+          <input className="input" type="password" autoComplete="off" value={cfg.readKey} onChange={(e) => setCfg({ ...cfg, readKey: e.target.value })} />
+        </Field>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <button className="btn-primary" disabled={testing || !cfg.apiUrl.trim() || !cfg.readKey.trim()} onClick={test}>
+          {testing ? <RefreshCw size={15} className="animate-spin" /> : <CheckCircle2 size={16} />} {S.mt5Test}
+        </button>
+        <a className="btn-ghost" href={`${import.meta.env.BASE_URL}DaVinciSync.mq5`} download="DaVinciSync.mq5">
+          <Download size={16} /> {S.mt5DownloadEa}
+        </a>
+        {saved && (
+          <button className="btn-danger" onClick={async () => { if (!confirm(S.mt5DisconnectConfirm)) return; await clearMt5Config(); setCfg({ apiUrl: '', readKey: '' }); }}>
+            <Trash2 size={16} /> {S.mt5Disconnect}
+          </button>
+        )}
+      </div>
+    </Section>
+  );
+}
+
 function AccountsSection() {
   const accounts = useAccounts()?.filter((a) => a.environment !== 'sample');
   const sync = useUI((s) => s.sync);
@@ -140,7 +194,7 @@ function AccountsSection() {
               <div className="min-w-0 flex-1">
                 <div className="flex min-w-0 items-center gap-2">
                   <span className="truncate text-[14px] font-medium">{a.broker} · {a.traderLogin ?? a.id}</span>
-                  <span className={`rounded-[6px] px-1.5 text-[11px] font-semibold leading-5 ${a.environment === 'live' ? 'bg-loss/15 text-loss' : 'bg-accent/15 text-accent'}`}>{a.environment === 'live' ? S.live : S.demo}</span>
+                  <span className={`rounded-[6px] px-1.5 text-[11px] font-semibold leading-5 ${a.environment === 'live' ? 'bg-loss/15 text-loss' : a.environment === 'mt5' ? 'bg-warn/15 text-warn' : 'bg-accent/15 text-accent'}`}>{a.environment === 'live' ? S.live : a.environment === 'mt5' ? 'MT5' : S.demo}</span>
                 </div>
                 <div className="num mt-0.5 truncate text-[12px] text-muted">
                   {a.currency}

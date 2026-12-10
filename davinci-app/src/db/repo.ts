@@ -51,6 +51,10 @@ export async function wipeCredentials() {
   await db.kv.bulkDelete(['ctrader.credentials', 'ctrader.tokens', 'ctrader.oauthState']);
 }
 
+export async function wipeMt5Config() {
+  await db.kv.bulkDelete(['mt5.config', 'mt5.cursor']);
+}
+
 // ---- symbols ----------------------------------------------------------------
 export async function symbolMap(accountId: number): Promise<Map<number, string>> {
   const rows = await db.symbols.where('accountId').equals(accountId).toArray();

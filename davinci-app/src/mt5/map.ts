@@ -1,0 +1,132 @@
+import type { Account, CashFlow, RawDeal } from '../lib/types';
+
+/** Rows as returned by GET /api/mt5/deals (davinci-api). Money is integer units × 10^moneyDigits. */
+export interface ApiDeal {
+  seq: number;
+  accountKey: string;
+  ticket: number;
+  order: number | null;
+  position: number;
+  timeMsc: number; // trade-server time
+  timeUtcMsc: number;
+  type: number; // DEAL_TYPE
+  entry: number; // DEAL_ENTRY
+  reason: number | null;
+  magic: number | null;
+  symbol: string;
+  volume: number; // lots
+  contractSize: number | null;
+  price: number | null;
+  moneyDigits: number;
+  profitU: number;
+  swapU: number;
+  commissionU: number;
+  feeU: number;
+  comment: string | null;
+}
+
+export interface ApiAccount {
+  accountKey: string;
+  login: number;
+  server: string;
+  company: string | null;
+  currency: string;
+  currencyDigits: number;
+  tradeMode: number | null;
+  marginMode: number | null;
+  utcOffsetSec: number;
+  updatedAt: number;
+}
+
+// MQL5 enums (ENUM_DEAL_TYPE, ENUM_DEAL_ENTRY)
+export const DEAL_TYPE = { BUY: 0, SELL: 1, BALANCE: 2, BUY_CANCELED: 13, SELL_CANCELED: 14 } as const;
+export const DEAL_ENTRY = { IN: 0, OUT: 1, INOUT: 2, OUT_BY: 3 } as const;
+
+/** FNV-1a 32-bit — stable small ids for names. */
+export function fnv1a(s: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h;
+}
+
+/** Local account id for an MT5 account, kept far away from cTrader ids. */
+export const mt5AccountId = (accountKey: string) => 4_000_000_000_000 + fnv1a(accountKey);
+export const mt5SymbolId = (symbol: string) => fnv1a(symbol);
+
+export function isTradeDeal(d: ApiDeal): boolean {
+  return d.type === DEAL_TYPE.BUY || d.type === DEAL_TYPE.SELL;
+}
+
+/** Volume in cents of units (the app's convention): lots × contract size × 100. */
+export function volumeCents(d: ApiDeal): number {
+  const units = d.contractSize && d.contractSize > 0 ? d.volume * d.contractSize : d.volume;
+  return Math.round(units * 100);
+}
+
+/**
+ * An MT5 trade deal → the app's RawDeal. Exit deals (OUT, OUT_BY, INOUT) carry a
+ * closePositionDetail so the trade builder can see closed volume and exit price; the money that
+ * counts for P&L is in `realized`, summed over every deal of the position.
+ */
+export function toRawDeal(accountId: number, d: ApiDeal): RawDeal {
+  const cents = volumeCents(d);
+  const exit = d.entry === DEAL_ENTRY.OUT || d.entry === DEAL_ENTRY.OUT_BY || d.entry === DEAL_ENTRY.INOUT;
+  return {
+    key: `${accountId}:${d.ticket}`,
+    accountId,
+    dealId: d.ticket,
+    orderId: d.order ?? 0,
+    positionId: d.position,
+    volume: cents,
+    filledVolume: cents,
+    symbolId: mt5SymbolId(d.symbol),
+    createTimestamp: d.timeUtcMsc,
+    executionTimestamp: d.timeUtcMsc,
+    executionPrice: d.price ?? undefined,
+    tradeSide: d.type === DEAL_TYPE.BUY ? 1 : 2,
+    dealStatus: 2, // filled
+    commission: d.commissionU,
+    moneyDigits: d.moneyDigits,
+    comment: d.comment ?? undefined,
+    realized: { profit: d.profitU, swap: d.swapU, commission: d.commissionU, fee: d.feeU },
+    closePositionDetail: exit
+      ? { entryPrice: 0, grossProfit: d.profitU, swap: d.swapU, commission: d.commissionU, balance: 0, closedVolume: cents, moneyDigits: d.moneyDigits, pnlConversionFee: d.feeU }
+      : undefined,
+  };
+}
+
+/**
+ * Non-trade deals (balance, credit, charges, interest, …) → cash flows: never trade P&L.
+ * Deposits/withdrawals map to 0/1 like cTrader; other kinds keep `100 + DEAL_TYPE`.
+ */
+export function toCashFlow(accountId: number, d: ApiDeal): CashFlow {
+  const delta = d.profitU + d.swapU + d.commissionU + d.feeU;
+  return {
+    key: `${accountId}:${d.ticket}`,
+    accountId,
+    id: d.ticket,
+    type: d.type === DEAL_TYPE.BALANCE ? (delta >= 0 ? 0 : 1) : 100 + d.type,
+    deltaU: delta,
+    balanceU: 0,
+    moneyDigits: d.moneyDigits,
+    time: d.timeUtcMsc,
+    note: d.comment ?? undefined,
+  };
+}
+
+export function toAccount(a: ApiAccount, existing?: Account): Account {
+  return {
+    ...existing,
+    id: mt5AccountId(a.accountKey),
+    traderLogin: a.login,
+    broker: a.company || a.server,
+    environment: 'mt5',
+    currency: a.currency,
+    moneyDigits: a.currencyDigits,
+    firstSyncDone: true,
+    enabled: existing?.enabled ?? true,
+  };
+}

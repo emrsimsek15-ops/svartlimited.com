@@ -40,6 +40,18 @@ Token refresh runs over the WebSocket (`ProtoOARefreshTokenReq`), so CORS doesn'
 ID/secret and tokens live only in IndexedDB on that device. They are never exported in backups and
 never committed. **Bağlantıyı kes ve kimlik bilgilerini sil** removes them.
 
+## MetaTrader 5
+
+MT5 deals reach the app through a small optional service:
+
+- `../davinci-mt5/DaVinciSync.mq5`: an EA that POSTs completed deals.
+- `../davinci-api`: a Cloudflare Worker + D1 that stores them and blocks duplicates by (account, ticket).
+
+The app pulls new deals in Ayarlar → MetaTrader 5, on open and focus, and every 2 minutes while
+visible. MT5 positions use the MT5 rule: net = Σ (profit + swap + commission + fee) over **all**
+deals, including the entry commission. Setup is in each folder's README. MT5 data is stored in your
+own Cloudflare account; everything else stays on the device.
+
 ## How the sync works
 
 `ApplicationAuthReq → GetAccountListByAccessTokenReq → (select) → AccountAuthReq → TraderReq (+ AssetListReq

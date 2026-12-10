@@ -43,6 +43,10 @@ export const tr = {
     data: 'Veri', export: 'Yedeği dışa aktar (JSON)', import: 'Yedeği içe aktar', importDone: 'Yedek içe aktarıldı', importFailed: 'Geçersiz yedek dosyası', exportHint: 'Yedeğe kimlik bilgileri ve token’lar dahil edilmez.',
     wipe: 'Tüm verileri sil', wipeConfirm: 'Bu cihazdaki TÜM veriler (işlemler, günlük, ayarlar, kimlik bilgileri) silinecek. Geri alınamaz. Devam edilsin mi?',
     debug: 'Hata ayıklama görünümü', debugHint: 'Ham deal’leri hesaplanan net değerle yan yana gösterir.', version: 'Sürüm',
+    mt5: 'MetaTrader 5', mt5Hint: 'MT5’teki Da Vinci EA’si kapanan işlemlerinizi Da Vinci API’ye gönderir; uygulama buradan çeker.',
+    mt5ApiUrl: 'API adresi', mt5ApiUrlPlaceholder: 'https://davinci-api.<ad>.workers.dev', mt5ReadKey: 'Okuma anahtarı (READ_KEY)',
+    mt5Test: 'Bağlantıyı test et', mt5TestOk: 'Bağlantı çalışıyor', mt5Save: 'Kaydet', mt5Disconnect: 'MT5 bağlantısını kaldır', mt5DisconnectConfirm: 'MT5 API adresi ve anahtarı bu cihazdan silinecek. İşlem verileri kalır. Devam edilsin mi?',
+    mt5DownloadEa: 'EA dosyasını indir (DaVinciSync.mq5)', mt5Connected: 'Bağlı', mt5NotConnected: 'Bağlı değil',
     oauthCorsFailed: 'Token değişimi tarayıcıda engellendi (CORS). Lütfen token’ları Playground’dan alıp elle girin.', oauthStateMismatch: 'OAuth durumu eşleşmedi, lütfen tekrar deneyin.', oauthSuccess: 'cTrader hesabına bağlanıldı',
   },
   sync: {
@@ -51,6 +55,7 @@ export const tr = {
   },
   errors: {
     CH_CLIENT_AUTH_FAILURE: 'Client ID veya Client Secret hatalı.', CH_ACCESS_TOKEN_INVALID: 'Access token geçersiz veya süresi dolmuş.', CH_CLIENT_NOT_AUTHENTICATED: 'Uygulama doğrulanmadı.', ALREADY_LOGGED_IN: 'Hesap zaten doğrulanmış.',
+    MT5_UNAUTHORIZED: 'MT5 okuma anahtarı reddedildi.', MT5_NETWORK: 'Da Vinci API’ye ulaşılamadı.', MT5_HTTP_404: 'API adresi yanlış görünüyor (404).',
     BLOCKED_PAYLOAD_TYPE: 'İstek limiti aşıldı, bekleniyor…', TIMEOUT: 'Sunucu yanıt vermedi.', NETWORK: 'Bağlantı kurulamadı.', NO_CREDENTIALS: 'Önce Ayarlar’dan Client ID / Secret ve token girin.', UNKNOWN: 'Bilinmeyen hata',
   },
   debug: { title: 'Hata ayıklama', hint: 'Her pozisyonun ham deal’leri ve hesaplanan net değer. cTrader geçmişindeki “Net” ile karşılaştırın.', deals: 'Deal’ler', balanceCheck: 'Bakiye zinciri', ok: 'Tutarlı', mismatch: 'Uyuşmazlık', dealCommission: 'Σ deal.commission', cpdCommission: 'Σ closePositionDetail.commission', limit: 'İlk {n} pozisyon gösteriliyor' },

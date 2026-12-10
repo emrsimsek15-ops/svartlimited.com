@@ -18,6 +18,9 @@ import { DEAL_STATUS } from '../ctrader/constants';
  *   what moved `closePositionDetail.balance`, which the debug view checks deal by deal.
  *   Σ deal.commission is still computed (`dealCommissionU`) for comparison in the debug view; for a
  *   fully closed position the two are normally equal.
+ *
+ * MetaTrader 5 deals (those with `realized`) use the MT5 rule instead: net = Σ over ALL deals of the
+ * position of (profit + swap + commission + fee), because MT5 books the entry commission at entry.
  */
 
 const FILLED = new Set<number>([DEAL_STATUS.FILLED, DEAL_STATUS.PARTIALLY_FILLED]);
@@ -82,6 +85,19 @@ export function buildTrade(key: string, deals: RawDeal[], opts: BuildOptions): T
     const vol = c.closedVolume ?? d.filledVolume;
     closedCents += vol;
     exitNotional += (d.executionPrice ?? 0) * vol;
+  }
+
+  // MetaTrader 5: every deal books its own profit/swap/commission/fee, entry deals included.
+  if (deals.some((d) => d.realized)) {
+    grossU = swapU = commissionU = feeU = 0;
+    for (const d of deals) {
+      if (!d.realized) continue;
+      const dd = dealDigits(d, fallbackDigits);
+      grossU += rescale(d.realized.profit, dd, digits);
+      swapU += rescale(d.realized.swap, dd, digits);
+      commissionU += rescale(d.realized.commission, dd, digits);
+      feeU += rescale(d.realized.fee, dd, digits);
+    }
   }
 
   let openedCents = 0;
