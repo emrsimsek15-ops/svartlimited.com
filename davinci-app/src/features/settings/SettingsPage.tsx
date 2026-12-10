@@ -1,18 +1,18 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Bug, Copy, Download, Link2, RefreshCw, Trash2, Upload } from 'lucide-react';
+import { Bug, Copy, Download, ExternalLink, Link2, RefreshCw, Trash2, Upload } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { formatDistanceToNowStrict } from 'date-fns';
 import { tr as trLocale } from 'date-fns/locale';
 import { db } from '../../db/db';
-import { exportBackup, getCredentials, getTokens, importBackup, loadSampleData, removeAccountData, removeSampleData, saveCredentials, saveSettings, saveTokens, wipeAll, wipeCredentials, type Credentials } from '../../db/repo';
+import { exportBackup, getCredentials, getTokens, importBackup, loadSampleData, removeAccountData, removeSampleData, saveCredentials, saveSettings, wipeAll, wipeCredentials, type Credentials } from '../../db/repo';
 import { useAccounts, useSettings } from '../../hooks/useData';
-import { strings, errorText } from '../../i18n';
+import { strings, errorText, fmt } from '../../i18n';
 import { PageHeader } from '../../components/Card';
 import { Segmented } from '../../components/Segmented';
 import { useUI } from '../../store/ui';
 import { redirectUri, startOAuth } from '../../ctrader/oauth';
-import { disconnect, loadAccountList, requestSync } from '../../ctrader/controller';
+import { connectWithTokens, disconnect, loadAccountList, requestSync } from '../../ctrader/controller';
 import { deviceTimezone } from '../../lib/time';
 import { fromUnits } from '../../lib/money';
 import { formatMoney } from '../../lib/format';
@@ -58,7 +58,36 @@ function ConnectionSection() {
   const toast = useUI((s) => s.showToast);
   const [cred, setCred] = useState<Credentials>({ clientId: '', clientSecret: '', environment: 'demo' });
   const [manual, setManual] = useState({ accessToken: '', refreshToken: '' });
-  const [showManual, setShowManual] = useState(false);
+  // The guide stays open while the store flag is set (it survives the page being re-mounted during
+  // the route transition) or while the user has it open.
+  const tokenGuide = useUI((s) => s.tokenGuide);
+  const [manualOpen, setManualOpen] = useState(false);
+  const showManual = manualOpen || tokenGuide;
+  const setShowManual = (v: boolean | ((cur: boolean) => boolean)) => {
+    const next = typeof v === 'function' ? v(showManual) : v;
+    setManualOpen(next);
+    if (!next) useUI.setState({ tokenGuide: false });
+  };
+  const [connecting, setConnecting] = useState(false);
+  const guideRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (tokenGuide) requestAnimationFrame(() => guideRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+  }, [tokenGuide]);
+  const connectManual = async () => {
+    if (!cred.clientId.trim() || !cred.clientSecret.trim()) return toast(S.needCredentials, 'err');
+    setConnecting(true);
+    try {
+      await save();
+      const n = await connectWithTokens(manual.accessToken.trim(), manual.refreshToken.trim());
+      setManual({ accessToken: '', refreshToken: '' });
+      setShowManual(false);
+      toast(fmt(S.tokensConnected, { n }));
+    } catch (e) {
+      toast(errorText((e as { code?: string }).code ?? (e as Error).message), 'err');
+    } finally {
+      setConnecting(false);
+    }
+  };
   const tokens = useLiveQuery(getTokens, []);
   useEffect(() => {
     void getCredentials().then((c) => c && setCred(c));
@@ -103,15 +132,29 @@ function ConnectionSection() {
         <button className="btn-ghost" onClick={() => setShowManual((v) => !v)} aria-expanded={showManual}>{S.manualTokens}</button>
       </div>
       {showManual && (
-        <div className="flex flex-col gap-3 rounded-ctl border border-line/[0.07] bg-surface2/50 p-3">
-          <p className="text-[12.5px] text-muted">{S.manualHint}</p>
-          <Field label={S.accessToken}><input className="input" autoComplete="off" spellCheck={false} value={manual.accessToken} onChange={(e) => setManual({ ...manual, accessToken: e.target.value })} /></Field>
-          <Field label={S.refreshToken}><input className="input" autoComplete="off" spellCheck={false} value={manual.refreshToken} onChange={(e) => setManual({ ...manual, refreshToken: e.target.value })} /></Field>
+        <div ref={guideRef} className="flex flex-col gap-3 rounded-ctl border border-accent/25 bg-accent/[0.06] p-3.5">
+          <p className="text-[14px] font-semibold">{S.guideTitle}</p>
+          <ol className="flex flex-col gap-2">
+            {S.guideSteps.map((step, i) => (
+              <li key={i} className="flex gap-2.5 text-[13.5px] leading-snug">
+                <span className="num grid h-6 w-6 shrink-0 place-items-center rounded-full bg-accent/20 text-[12px] font-semibold text-accent">{i + 1}</span>
+                <span className="pt-0.5">{step}</span>
+              </li>
+            ))}
+          </ol>
           <div>
-            <button className="btn-primary" disabled={!manual.accessToken.trim()} onClick={async () => { await save(); await saveTokens({ accessToken: manual.accessToken.trim(), refreshToken: manual.refreshToken.trim(), expiresAt: null }); setManual({ accessToken: '', refreshToken: '' }); setShowManual(false); toast(strings.common.saved); }}>
-              {S.saveTokens}
+            <a className="btn-ghost" href="https://openapi.ctrader.com/apps" target="_blank" rel="noopener noreferrer">
+              <ExternalLink size={16} /> {S.openPortal}
+            </a>
+          </div>
+          <Field label={S.accessToken}><input className="input" autoComplete="off" autoCapitalize="off" spellCheck={false} value={manual.accessToken} onChange={(e) => setManual({ ...manual, accessToken: e.target.value })} /></Field>
+          <Field label={S.refreshToken}><input className="input" autoComplete="off" autoCapitalize="off" spellCheck={false} value={manual.refreshToken} onChange={(e) => setManual({ ...manual, refreshToken: e.target.value })} /></Field>
+          <div>
+            <button className="btn-primary" disabled={connecting || !manual.accessToken.trim() || !manual.refreshToken.trim()} onClick={connectManual}>
+              {connecting ? <RefreshCw size={15} className="animate-spin" /> : <Link2 size={16} />} {connecting ? S.connectingTokens : S.connectTokens}
             </button>
           </div>
+          <p className="text-[12.5px] text-muted">{S.guideNote}</p>
         </div>
       )}
       {(tokens?.accessToken || cred.clientId) && (
@@ -171,7 +214,7 @@ function AccountsSection() {
       )}
       {sync.phase === 'error' && <p role="alert" className="rounded-ctl border border-loss/25 bg-loss/10 px-3 py-2 text-[13px] text-loss">{strings.sync.error}: {errorText(sync.error ?? undefined)}</p>}
       <div className="flex flex-wrap gap-2">
-        <button className="btn-ghost" disabled={loading} onClick={async () => { setLoading(true); try { const n = await loadAccountList(); toast(`${n} ${S.accounts.toLowerCase()}`); } catch (e) { toast(errorText((e as { code?: string }).code ?? (e as Error).message), 'err'); } finally { setLoading(false); } }}>
+        <button className="btn-ghost" disabled={loading} onClick={async () => { setLoading(true); try { const n = await loadAccountList({ enableNew: true }); void requestSync(); toast(`${n} ${S.accounts.toLowerCase()}`); } catch (e) { toast(errorText((e as { code?: string }).code ?? (e as Error).message), 'err'); } finally { setLoading(false); } }}>
           {loading && <RefreshCw size={15} className="animate-spin" />} {S.loadAccounts}
         </button>
         <button className="btn-primary" disabled={busy || !accounts?.some((a) => a.enabled)} onClick={() => requestSync()}>

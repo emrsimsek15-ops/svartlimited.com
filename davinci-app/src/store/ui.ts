@@ -20,6 +20,8 @@ interface UIState {
   dayKey: string | null;
   sync: SyncState;
   toast: { id: number; text: string; tone?: 'ok' | 'err' } | null;
+  /** Open the Playground token guide in Settings (set when the browser token exchange is blocked). */
+  tokenGuide: boolean;
   setAccountFilter: (a: 'all' | number) => void;
   setPeriod: (p: PeriodId, custom?: DayRange) => void;
   toggleSidebar: () => void;
@@ -46,6 +48,7 @@ export const useUI = create<UIState>((set, get) => ({
   dayKey: null,
   sync: { phase: 'idle', progress: null, error: null, live: false },
   toast: null,
+  tokenGuide: false,
   setAccountFilter: (accountFilter) => set({ accountFilter }),
   setPeriod: (period, custom) => set({ period, ...(custom ? { custom } : {}) }),
   toggleSidebar: () => set({ sidebarCollapsed: !get().sidebarCollapsed }),

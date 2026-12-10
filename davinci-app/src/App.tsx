@@ -6,7 +6,7 @@ import { Skeleton } from './components/Skeleton';
 import { DayDetail } from './features/calendar/DayDetail';
 import { TradeDetail } from './features/trades/TradeDetail';
 import { handleOAuthRedirect } from './ctrader/oauth';
-import { installAutoSync, loadAccountList } from './ctrader/controller';
+import { installAutoSync, loadAccountList, requestSync } from './ctrader/controller';
 import { useUI } from './store/ui';
 import { strings, errorText } from './i18n';
 
@@ -25,9 +25,10 @@ export default function App() {
       if (r === 'ok') {
         toast(strings.settings.oauthSuccess);
         window.location.hash = '#/settings';
-        await loadAccountList().catch(() => undefined);
+        await loadAccountList({ enableNew: true }).then(() => requestSync()).catch(() => undefined);
       } else if (r === 'cors') {
-        toast(strings.settings.oauthCorsFailed, 'err');
+        useUI.setState({ tokenGuide: true });
+        toast(strings.settings.oauthCorsFailed);
         window.location.hash = '#/settings';
       } else if (r === 'state') toast(strings.settings.oauthStateMismatch, 'err');
       else if (typeof r === 'object') toast(errorText(r.error), 'err');

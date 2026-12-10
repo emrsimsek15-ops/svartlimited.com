@@ -3,7 +3,7 @@ import { EXECUTION_TYPE, PT, ERR, enumValue } from './constants';
 import { syncAccount, authAccount, type SyncStore } from './sync';
 import { normalizeCashFlow, normalizeDeal, num } from './normalize';
 import { db } from '../db/db';
-import { getCredentials, getTokens, rebuildPositions, saveSymbols, saveTokens, upsertCashFlows, type Tokens } from '../db/repo';
+import { clearTokens, getCredentials, getTokens, rebuildPositions, saveSymbols, saveTokens, upsertCashFlows, type Tokens } from '../db/repo';
 import { useUI } from '../store/ui';
 
 /**
@@ -92,11 +92,25 @@ async function freshTokens(): Promise<Tokens> {
   return t;
 }
 
-export async function loadAccountList(): Promise<number> {
+const isTokenError = (e: unknown) => e instanceof CTraderError && (e.code === ERR.CH_ACCESS_TOKEN_INVALID || e.code === ERR.OA_AUTH_TOKEN_EXPIRED);
+
+/**
+ * Fetch the accounts this token can see and store them. With `enableNew`, newly found accounts are
+ * switched on for syncing. An expired access token is refreshed once and the request retried.
+ */
+export async function loadAccountList(opts: { enableNew?: boolean } = {}): Promise<number> {
   const cred = await getCredentials();
-  const t = await freshTokens();
+  let t = await freshTokens();
   const c = await client(cred?.environment ?? 'demo');
-  const res = await c.send<Record<string, unknown>>(PT.GET_ACCOUNTS_BY_ACCESS_TOKEN_REQ, { accessToken: t.accessToken });
+  const ask = (token: string) => c.send<Record<string, unknown>>(PT.GET_ACCOUNTS_BY_ACCESS_TOKEN_REQ, { accessToken: token });
+  let res: Record<string, unknown>;
+  try {
+    res = await ask(t.accessToken);
+  } catch (e) {
+    if (!isTokenError(e)) throw e;
+    t = await refreshTokens();
+    res = await ask(t.accessToken);
+  }
   const list = (res.ctidTraderAccount as Record<string, unknown>[]) ?? [];
   for (const a of list) {
     const id = num(a.ctidTraderAccountId);
@@ -104,10 +118,32 @@ export async function loadAccountList(): Promise<number> {
     if (existing) {
       await db.accounts.update(id, { environment: a.isLive ? 'live' : 'demo', traderLogin: a.traderLogin !== undefined ? num(a.traderLogin) : existing.traderLogin, broker: (a.brokerTitleShort as string) ?? existing.broker });
     } else {
-      await db.accounts.put({ id, environment: a.isLive ? 'live' : 'demo', traderLogin: a.traderLogin !== undefined ? num(a.traderLogin) : undefined, broker: (a.brokerTitleShort as string) ?? 'cTrader', currency: 'USD', moneyDigits: 2, enabled: false });
+      await db.accounts.put({ id, environment: a.isLive ? 'live' : 'demo', traderLogin: a.traderLogin !== undefined ? num(a.traderLogin) : undefined, broker: (a.brokerTitleShort as string) ?? 'cTrader', currency: 'USD', moneyDigits: 2, enabled: !!opts.enableNew });
     }
   }
   return list.length;
+}
+
+/** cTrader does not document a lifetime for Playground tokens; assume 25 days so we refresh early. */
+const PASTED_TOKEN_LIFETIME_MS = 25 * 86_400_000;
+
+/**
+ * Connect with an access + refresh token pasted from the Open API Playground: validate them by
+ * listing the accounts, switch the new accounts on and start syncing. On failure the previous
+ * tokens are restored. From then on the app refreshes tokens itself over the WebSocket.
+ */
+export async function connectWithTokens(accessToken: string, refreshToken: string): Promise<number> {
+  const previous = await getTokens();
+  await saveTokens({ accessToken, refreshToken, expiresAt: Date.now() + PASTED_TOKEN_LIFETIME_MS });
+  try {
+    const n = await loadAccountList({ enableNew: true });
+    void requestSync();
+    return n;
+  } catch (e) {
+    if (previous) await saveTokens(previous);
+    else await clearTokens();
+    throw e;
+  }
 }
 
 /** Sync every enabled cTrader account. Coalesces concurrent calls. */
