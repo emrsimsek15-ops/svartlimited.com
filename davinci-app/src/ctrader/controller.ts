@@ -5,7 +5,6 @@ import { normalizeCashFlow, normalizeDeal, num } from './normalize';
 import { db } from '../db/db';
 import { getCredentials, getTokens, rebuildPositions, saveSymbols, saveTokens, upsertCashFlows, type Tokens } from '../db/repo';
 import { useUI } from '../store/ui';
-import { Mt5Error, getMt5Config, syncMt5 } from '../mt5/sync';
 
 /**
  * Owns the WebSocket connections (one per environment) and runs syncs. UI talks to it through
@@ -111,7 +110,7 @@ export async function loadAccountList(): Promise<number> {
   return list.length;
 }
 
-/** Sync every enabled cTrader account and the MT5 bridge (if configured). Coalesces concurrent calls. */
+/** Sync every enabled cTrader account. Coalesces concurrent calls. */
 export function requestSync(opts: { full?: boolean } = {}): Promise<void> {
   if (running) {
     queued = true;
@@ -119,55 +118,41 @@ export function requestSync(opts: { full?: boolean } = {}): Promise<void> {
   }
   running = (async () => {
     const accounts = (await db.accounts.toArray()).filter((a) => a.enabled && (a.environment === 'demo' || a.environment === 'live'));
-    const mt5 = await getMt5Config();
-    if (!accounts.length && !mt5) return;
+    if (!accounts.length) return;
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       setSync({ phase: 'error', error: 'NETWORK', live: false });
       return;
     }
     let error: string | null = null;
-    // cTrader Open API
-    if (accounts.length) {
-      try {
-        setSync({ phase: 'connecting', error: null, progress: null });
-        let t = await freshTokens();
-        for (const a of accounts) {
-          const env = a.environment as Env;
-          setSync({ phase: 'authApp', accountId: a.id });
-          const c = await client(env);
-          const first = opts.full || !a.firstSyncDone;
-          const run = () =>
-            syncAccount(c, store, a.id, {
-              accessToken: t.accessToken,
-              since: first ? undefined : a.syncCursor,
-              previousOpen: a.openPositionIds,
-              onPhase: (phase) => setSync({ phase }),
-              onProgress: first ? (p) => setSync({ progress: p }) : undefined,
-            });
-          try {
+    try {
+      setSync({ phase: 'connecting', error: null, progress: null });
+      let t = await freshTokens();
+      for (const a of accounts) {
+        const env = a.environment as Env;
+        setSync({ phase: 'authApp', accountId: a.id });
+        const c = await client(env);
+        const first = opts.full || !a.firstSyncDone;
+        const run = () =>
+          syncAccount(c, store, a.id, {
+            accessToken: t.accessToken,
+            since: first ? undefined : a.syncCursor,
+            previousOpen: a.openPositionIds,
+            onPhase: (phase) => setSync({ phase }),
+            onProgress: first ? (p) => setSync({ progress: p }) : undefined,
+          });
+        try {
+          await run();
+        } catch (e) {
+          if (e instanceof CTraderError && (e.code === ERR.CH_ACCESS_TOKEN_INVALID || e.code === ERR.OA_AUTH_TOKEN_EXPIRED)) {
+            t = await refreshTokens();
             await run();
-          } catch (e) {
-            if (e instanceof CTraderError && (e.code === ERR.CH_ACCESS_TOKEN_INVALID || e.code === ERR.OA_AUTH_TOKEN_EXPIRED)) {
-              t = await refreshTokens();
-              await run();
-            } else throw e;
-          }
+          } else throw e;
         }
-      } catch (e) {
-        error = e instanceof CTraderError ? e.code : (e as Error).message;
       }
+    } catch (e) {
+      error = e instanceof CTraderError ? e.code : (e as Error).message;
     }
-    // MetaTrader 5 bridge (davinci-api)
-    if (mt5) {
-      try {
-        setSync({ phase: 'history', error: null, progress: null });
-        if (opts.full) await db.kv.delete('mt5.cursor'); // re-read everything; upserts make it safe
-        await syncMt5();
-      } catch (e) {
-        error ??= e instanceof Mt5Error ? e.code : 'MT5_NETWORK';
-      }
-    }
-    setSync(error ? { phase: 'error', progress: null, error } : { phase: 'done', progress: null, error: null, live: accounts.length > 0 });
+    setSync(error ? { phase: 'error', progress: null, error } : { phase: 'done', progress: null, error: null, live: true });
   })().finally(() => {
     running = null;
     if (queued) {
@@ -238,8 +223,4 @@ export function installAutoSync() {
     }
   });
   window.addEventListener('online', () => void requestSync());
-  // MT5 deals arrive through the API (no socket), so poll every 2 minutes while the app is visible.
-  setInterval(() => {
-    if (document.visibilityState === 'visible') void getMt5Config().then((c) => c && requestSync());
-  }, 120_000);
 }

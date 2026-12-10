@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { mt5AccountId, toCashFlow, toRawDeal, volumeCents, type ApiDeal } from './map';
+import { mt5AccountId, toCashFlow, toRawDeal, volumeCents, type Mt5Deal } from './map';
 import { buildTrades } from '../lib/pnl';
 import { computeStats } from '../lib/aggregate';
 
 const ACC = mt5AccountId('ICMarketsSC-Demo:51234567');
 const T0 = Date.UTC(2026, 11, 1, 9, 0);
 let seq = 0;
-const d = (over: Partial<ApiDeal>): ApiDeal => ({
-  seq: ++seq, accountKey: 'ICMarketsSC-Demo:51234567', ticket: seq, order: null, position: 1, timeMsc: T0 + 7_200_000, timeUtcMsc: T0, type: 0, entry: 0,
-  reason: 0, magic: 0, symbol: 'EURUSD', volume: 0.1, contractSize: 100_000, price: 1.085, moneyDigits: 2, profitU: 0, swapU: 0, commissionU: 0, feeU: 0, comment: null, ...over,
+const d = (over: Partial<Mt5Deal>): Mt5Deal => ({
+  key: `ICMarketsSC-Demo:51234567:${++seq}`, accountKey: 'ICMarketsSC-Demo:51234567', login: 51234567, server: 'ICMarketsSC-Demo', ticket: seq, order: null, position: 1, timeMsc: T0 + 7_200_000, timeUtcMsc: T0, type: 0, entry: 0,
+  reason: 0, magic: 0, symbol: 'EURUSD', volume: 0.1, contractSize: 100_000, price: 1.085, sl: null, tp: null, moneyDigits: 2, profitU: 0, swapU: 0, commissionU: 0, feeU: 0, comment: null, externalId: null, importedAt: 0, ...over,
 });
-const build = (deals: ApiDeal[]) => buildTrades(deals.map((x) => toRawDeal(ACC, x)), { symbols: new Map([[0, 'EURUSD']]) });
+const build = (deals: Mt5Deal[]) => buildTrades(deals.map((x) => toRawDeal(ACC, x)), { symbols: new Map([[0, 'EURUSD']]) });
 
 describe('MT5 deals → trades', () => {
   it('net includes the entry commission (MT5 books it at entry)', () => {

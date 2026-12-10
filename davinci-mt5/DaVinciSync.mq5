@@ -1,19 +1,19 @@
 //+------------------------------------------------------------------+
 //|                                                 DaVinciSync.mq5 |
-//|  Sends this account's completed deals to the Da Vinci API so    |
-//|  they appear in the Da Vinci trade journal.                     |
+//|  Sends this account's completed deals as JSON to an HTTPS       |
+//|  endpoint you choose (fields = Da Vinci's mt5Deals columns).    |
 //|                                                                  |
 //|  - Sends entry AND exit deals: MT5 books commission on the entry |
 //|    deal too, so both are needed for an exact net P&L.            |
 //|  - Sends balance operations (deposits, withdrawals, charges).    |
 //|  - Never trades; it only reads history.                          |
-//|  - Duplicates are blocked by the server (account + deal ticket), |
-//|    so after a restart or a failed request it simply re-sends     |
-//|    from its last confirmed point with a small overlap.           |
+//|  - The receiver should ignore duplicates (account + deal ticket); |
+//|    after a restart or a failed request the EA re-sends from its  |
+//|    last confirmed point with a small overlap.                    |
 //|                                                                  |
 //|  Setup: Tools > Options > Expert Advisors >                      |
-//|         "Allow WebRequest for listed URL" > add the API address  |
-//|         (e.g. https://davinci-api.<name>.workers.dev).           |
+//|         "Allow WebRequest for listed URL" > add the endpoint's   |
+//|         address.                                                 |
 //+------------------------------------------------------------------+
 #property copyright "Svart Limited"
 #property link      "https://svartlimited.com/davinci/"
@@ -21,8 +21,8 @@
 #property description "Sends completed deals to the Da Vinci journal (read-only, never trades)."
 
 //--- inputs
-input string InpEndpoint     = "https://davinci-api.YOUR-NAME.workers.dev/api/mt5/deals"; // API endpoint
-input string InpApiKey       = "";   // Ingest API key (INGEST_KEY)
+input string InpEndpoint     = "https://YOUR-ENDPOINT"; // HTTPS endpoint that receives the deals
+input string InpApiKey       = "";   // API key sent as X-Api-Key
 input int    InpBackfillDays = 90;   // First run: send this many days of history
 input int    InpTimerSec     = 30;   // Retry / poll interval, seconds
 input int    InpBatchSize    = 200;  // Deals per request (max 500)
@@ -55,12 +55,12 @@ int OnInit()
      }
    if(StringLen(InpApiKey) < 24)
      {
-      Alert("Da Vinci: enter the ingest API key (InpApiKey) in the EA inputs.");
+      Alert("Da Vinci: enter the API key (InpApiKey, at least 24 characters) in the EA inputs.");
       return(INIT_PARAMETERS_INCORRECT);
      }
-   if(StringFind(InpEndpoint, "https://") != 0 || StringFind(InpEndpoint, "YOUR-NAME") >= 0)
+   if(StringFind(InpEndpoint, "https://") != 0 || StringFind(InpEndpoint, "YOUR-ENDPOINT") >= 0)
      {
-      Alert("Da Vinci: set InpEndpoint to your API address (https://…/api/mt5/deals).");
+      Alert("Da Vinci: set InpEndpoint to your HTTPS endpoint.");
       return(INIT_PARAMETERS_INCORRECT);
      }
    if(InpBatchSize < 1 || InpBatchSize > 500 || InpTimerSec < 5 || InpBackfillDays < 1)

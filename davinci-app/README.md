@@ -42,15 +42,41 @@ never committed. **Bağlantıyı kes ve kimlik bilgilerini sil** removes them.
 
 ## MetaTrader 5
 
-MT5 deals reach the app through a small optional service:
+MT5 deals are stored locally in the `mt5Deals` table (IndexedDB, Dexie schema v2). There is no
+server: whatever connection you use passes the deals to `importMt5Deals(account, deals,
+utcOffsetSec)` in `src/mt5/import.ts`.
 
-- `../davinci-mt5/DaVinciSync.mq5`: an EA that POSTs completed deals.
-- `../davinci-api`: a Cloudflare Worker + D1 that stores them and blocks duplicates by (account, ticket).
+| Column | MT5 source | Notes |
+| --- | --- | --- |
+| `key` | — | Primary key `${server}:${login}:${ticket}`. Blocks duplicates (first write wins). |
+| `accountKey` | — | `${server}:${login}` |
+| `login`, `server` | `ACCOUNT_LOGIN`, `ACCOUNT_SERVER` | |
+| `ticket` | deal ticket | |
+| `order` | `DEAL_ORDER` | |
+| `position` | `DEAL_POSITION_ID` | Deals are grouped into trades by this. |
+| `timeMsc` | `DEAL_TIME_MSC` | Trade-server time |
+| `timeUtcMsc` | — | `timeMsc − utcOffsetSec × 1000`; used for the calendar |
+| `type` | `DEAL_TYPE` | 0 buy, 1 sell → trades; 2 balance and others → cash flows (not P&L) |
+| `entry` | `DEAL_ENTRY` | 0 in, 1 out, 2 in/out, 3 out by |
+| `reason`, `magic` | `DEAL_REASON`, `DEAL_MAGIC` | |
+| `symbol` | `DEAL_SYMBOL` | Empty for balance operations |
+| `volume` | `DEAL_VOLUME` | Lots |
+| `contractSize` | `SYMBOL_TRADE_CONTRACT_SIZE` | Lots × contract size = units |
+| `price`, `sl`, `tp` | `DEAL_PRICE`, `DEAL_SL`, `DEAL_TP` | |
+| `moneyDigits` | `ACCOUNT_CURRENCY_DIGITS` | |
+| `profitU`, `swapU`, `commissionU`, `feeU` | `DEAL_PROFIT`, `DEAL_SWAP`, `DEAL_COMMISSION`, `DEAL_FEE` | Integers × 10^moneyDigits |
+| `comment`, `externalId` | `DEAL_COMMENT`, `DEAL_EXTERNAL_ID` | |
+| `importedAt` | — | |
 
-The app pulls new deals in Ayarlar → MetaTrader 5, on open and focus, and every 2 minutes while
-visible. MT5 positions use the MT5 rule: net = Σ (profit + swap + commission + fee) over **all**
-deals, including the entry commission. Setup is in each folder's README. MT5 data is stored in your
-own Cloudflare account; everything else stays on the device.
+Account info (`ACCOUNT_COMPANY`, `ACCOUNT_CURRENCY`, `ACCOUNT_CURRENCY_DIGITS`, trade and margin
+mode) goes into `accounts` with `environment: 'mt5'`.
+
+P&L rule for MT5: net = Σ (profit + swap + commission + fee) over **all** deals of the position,
+entry deals included, because MT5 books the entry commission at entry. A position is closed once
+its exit volume reaches its entry volume.
+
+`../davinci-mt5/DaVinciSync.mq5` is an optional EA that POSTs the same fields as JSON to an
+endpoint you choose.
 
 ## How the sync works
 

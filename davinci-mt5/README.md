@@ -1,7 +1,9 @@
 # DaVinciSync — MT5 Expert Advisor
 
-Sends this MT5 account's completed deals to the Da Vinci API (`../davinci-api`). It **never trades**;
-it only reads the account history.
+Sends this MT5 account's completed deals as JSON to an HTTPS endpoint you choose, with an
+`X-Api-Key` header. It **never trades**; it only reads the account history. The fields match the
+`mt5Deals` columns in Da Vinci (see `../davinci-app/README.md`). Da Vinci itself has no server, so
+the receiving side is your own connection.
 
 ## What it sends
 
@@ -14,7 +16,8 @@ it only reads the account history.
 
 ## How it avoids duplicates and gaps
 
-- The server refuses duplicates by (account, deal ticket).
+- The receiver should ignore duplicates by (server, login, deal ticket). Da Vinci's
+  `importMt5Deals` does.
 - The EA keeps a **watermark**: the newest deal time the server confirmed, stored in the terminal
   global variable `DaVinci.wm.<login>` (F3 in MT5). It moves only after the server answers 200.
 - Each pass re-sends from `watermark − 10 minutes`, oldest first, in batches. After a restart,
@@ -27,12 +30,18 @@ it only reads the account history.
 
 1. In MT5: **File → Open Data Folder → MQL5 → Experts**, copy `DaVinciSync.mq5` there.
 2. Open it in **MetaEditor** and press **Compile** (F7).
-3. **Tools → Options → Expert Advisors**: tick **Allow WebRequest for listed URL** and add the API
-   address, e.g. `https://davinci-api.<subdomain>.workers.dev`.
+3. **Tools → Options → Expert Advisors**: tick **Allow WebRequest for listed URL** and add your
+   endpoint's address.
 4. Attach **DaVinciSync** to any one chart (the symbol doesn't matter) and fill in the inputs:
-   - `InpEndpoint`: `https://davinci-api.<subdomain>.workers.dev/api/mt5/deals`
-   - `InpApiKey`: the `INGEST_KEY`
-5. Check the **Experts** tab: it prints `Da Vinci: sent N deal(s) — {...}` after each upload.
+   - `InpEndpoint`: your HTTPS endpoint
+   - `InpApiKey`: the key your endpoint expects (at least 24 characters)
+5. Check the **Experts** tab: it prints `Da Vinci: sent N deal(s) — {...}` after each upload. The
+   endpoint must answer HTTP 200; anything else is retried.
+
+Request body: `{ "account": { login, server, company, currency, currencyDigits, tradeMode,
+marginMode }, "utcOffsetSec": …, "deals": [ { ticket, order, position, timeMsc, type, entry, reason,
+magic, symbol, volume, contractSize, price, profit, swap, commission, fee, comment } ] }`. These are
+the arguments of `importMt5Deals`.
 
 The terminal must be running for deals to be sent (a VPS works well). It catches up on its own the
 next time it runs.

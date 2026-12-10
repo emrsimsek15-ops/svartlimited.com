@@ -1,41 +1,50 @@
 import type { Account, CashFlow, RawDeal } from '../lib/types';
 
-/** Rows as returned by GET /api/mt5/deals (davinci-api). Money is integer units × 10^moneyDigits. */
-export interface ApiDeal {
-  seq: number;
+/**
+ * `mt5Deals` table — one row per MetaTrader 5 deal (HistoryDealGet* properties).
+ * Money is stored as integer units × 10^moneyDigits so sums stay exact.
+ */
+export interface Mt5Deal {
+  /** Primary key `${server}:${login}:${ticket}`. Writing the same deal again never creates a second row. */
+  key: string;
+  /** `${server}:${login}` — identifies the MT5 account. */
   accountKey: string;
-  ticket: number;
-  order: number | null;
-  position: number;
-  timeMsc: number; // trade-server time
-  timeUtcMsc: number;
-  type: number; // DEAL_TYPE
-  entry: number; // DEAL_ENTRY
-  reason: number | null;
-  magic: number | null;
-  symbol: string;
-  volume: number; // lots
-  contractSize: number | null;
-  price: number | null;
-  moneyDigits: number;
-  profitU: number;
-  swapU: number;
-  commissionU: number;
-  feeU: number;
-  comment: string | null;
+  login: number; // ACCOUNT_LOGIN
+  server: string; // ACCOUNT_SERVER
+  ticket: number; // deal ticket
+  order: number | null; // DEAL_ORDER
+  position: number; // DEAL_POSITION_ID
+  timeMsc: number; // DEAL_TIME_MSC (trade-server time)
+  timeUtcMsc: number; // DEAL_TIME_MSC converted to UTC
+  type: number; // DEAL_TYPE (0 buy, 1 sell, 2 balance, …)
+  entry: number; // DEAL_ENTRY (0 in, 1 out, 2 in/out, 3 out by)
+  reason: number | null; // DEAL_REASON
+  magic: number | null; // DEAL_MAGIC
+  symbol: string; // DEAL_SYMBOL ('' for balance operations)
+  volume: number; // DEAL_VOLUME, lots
+  contractSize: number | null; // SYMBOL_TRADE_CONTRACT_SIZE
+  price: number | null; // DEAL_PRICE
+  sl: number | null; // DEAL_SL
+  tp: number | null; // DEAL_TP
+  moneyDigits: number; // ACCOUNT_CURRENCY_DIGITS
+  profitU: number; // DEAL_PROFIT
+  swapU: number; // DEAL_SWAP
+  commissionU: number; // DEAL_COMMISSION
+  feeU: number; // DEAL_FEE
+  comment: string | null; // DEAL_COMMENT
+  externalId: string | null; // DEAL_EXTERNAL_ID
+  importedAt: number;
 }
 
-export interface ApiAccount {
-  accountKey: string;
+/** Account-level info (ACCOUNT_* properties) that comes with a set of deals. */
+export interface Mt5AccountInfo {
   login: number;
   server: string;
-  company: string | null;
-  currency: string;
-  currencyDigits: number;
-  tradeMode: number | null;
-  marginMode: number | null;
-  utcOffsetSec: number;
-  updatedAt: number;
+  company?: string; // ACCOUNT_COMPANY
+  currency: string; // ACCOUNT_CURRENCY
+  currencyDigits: number; // ACCOUNT_CURRENCY_DIGITS
+  tradeMode?: number; // ACCOUNT_TRADE_MODE (0 demo, 1 contest, 2 real)
+  marginMode?: number; // ACCOUNT_MARGIN_MODE (0 netting, 1 exchange, 2 hedging)
 }
 
 // MQL5 enums (ENUM_DEAL_TYPE, ENUM_DEAL_ENTRY)
@@ -56,12 +65,12 @@ export function fnv1a(s: string): number {
 export const mt5AccountId = (accountKey: string) => 4_000_000_000_000 + fnv1a(accountKey);
 export const mt5SymbolId = (symbol: string) => fnv1a(symbol);
 
-export function isTradeDeal(d: ApiDeal): boolean {
+export function isTradeDeal(d: Mt5Deal): boolean {
   return d.type === DEAL_TYPE.BUY || d.type === DEAL_TYPE.SELL;
 }
 
 /** Volume in cents of units (the app's convention): lots × contract size × 100. */
-export function volumeCents(d: ApiDeal): number {
+export function volumeCents(d: Mt5Deal): number {
   const units = d.contractSize && d.contractSize > 0 ? d.volume * d.contractSize : d.volume;
   return Math.round(units * 100);
 }
@@ -71,7 +80,7 @@ export function volumeCents(d: ApiDeal): number {
  * closePositionDetail so the trade builder can see closed volume and exit price; the money that
  * counts for P&L is in `realized`, summed over every deal of the position.
  */
-export function toRawDeal(accountId: number, d: ApiDeal): RawDeal {
+export function toRawDeal(accountId: number, d: Mt5Deal): RawDeal {
   const cents = volumeCents(d);
   const exit = d.entry === DEAL_ENTRY.OUT || d.entry === DEAL_ENTRY.OUT_BY || d.entry === DEAL_ENTRY.INOUT;
   return {
@@ -102,7 +111,7 @@ export function toRawDeal(accountId: number, d: ApiDeal): RawDeal {
  * Non-trade deals (balance, credit, charges, interest, …) → cash flows: never trade P&L.
  * Deposits/withdrawals map to 0/1 like cTrader; other kinds keep `100 + DEAL_TYPE`.
  */
-export function toCashFlow(accountId: number, d: ApiDeal): CashFlow {
+export function toCashFlow(accountId: number, d: Mt5Deal): CashFlow {
   const delta = d.profitU + d.swapU + d.commissionU + d.feeU;
   return {
     key: `${accountId}:${d.ticket}`,
@@ -117,10 +126,10 @@ export function toCashFlow(accountId: number, d: ApiDeal): CashFlow {
   };
 }
 
-export function toAccount(a: ApiAccount, existing?: Account): Account {
+export function toAccount(a: Mt5AccountInfo, existing?: Account): Account {
   return {
     ...existing,
-    id: mt5AccountId(a.accountKey),
+    id: mt5AccountId(`${a.server}:${a.login}`),
     traderLogin: a.login,
     broker: a.company || a.server,
     environment: 'mt5',

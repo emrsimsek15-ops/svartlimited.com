@@ -3,6 +3,7 @@ import type { CashFlow, JournalEntry, RawDeal, Settings, Trade } from '../lib/ty
 import { buildTrade, groupByPosition } from '../lib/pnl';
 import { deviceTimezone } from '../lib/time';
 import { generateSampleData, SAMPLE_ACCOUNT_ID } from '../lib/demo';
+import { mt5AccountId, type Mt5Deal } from '../mt5/map';
 
 // ---- settings ---------------------------------------------------------------
 export const DEFAULT_SETTINGS: Settings = {
@@ -49,10 +50,6 @@ export async function saveTokens(t: Tokens) {
 }
 export async function wipeCredentials() {
   await db.kv.bulkDelete(['ctrader.credentials', 'ctrader.tokens', 'ctrader.oauthState']);
-}
-
-export async function wipeMt5Config() {
-  await db.kv.bulkDelete(['mt5.config', 'mt5.cursor']);
 }
 
 // ---- symbols ----------------------------------------------------------------
@@ -134,7 +131,8 @@ export async function loadSampleData() {
 }
 
 export async function removeAccountData(accountId: number) {
-  await db.transaction('rw', [db.accounts, db.deals, db.trades, db.cashflows, db.symbols, db.journal], async () => {
+  await db.transaction('rw', [db.accounts, db.deals, db.trades, db.cashflows, db.symbols, db.journal, db.mt5Deals], async () => {
+    await db.mt5Deals.filter((d) => mt5AccountId(d.accountKey) === accountId).delete();
     await db.deals.where('accountId').equals(accountId).delete();
     await db.trades.where('accountId').equals(accountId).delete();
     await db.cashflows.where('accountId').equals(accountId).delete();
@@ -160,6 +158,7 @@ export interface Backup {
   symbols: unknown[];
   journal: JournalEntry[];
   settings: Settings;
+  mt5Deals?: Mt5Deal[];
 }
 
 /** Credentials and tokens are never exported. */
@@ -174,12 +173,14 @@ export async function exportBackup(): Promise<Backup> {
     symbols: await db.symbols.toArray(),
     journal: await db.journal.toArray(),
     settings: await getSettings(),
+    mt5Deals: await db.mt5Deals.toArray(),
   };
 }
 
 export async function importBackup(b: Backup) {
   if (b?.app !== 'davinci' || b.version !== 1) throw new Error('invalid-backup');
-  await db.transaction('rw', [db.accounts, db.deals, db.cashflows, db.symbols, db.journal, db.kv], async () => {
+  await db.transaction('rw', [db.accounts, db.deals, db.cashflows, db.symbols, db.journal, db.kv, db.mt5Deals], async () => {
+    if (b.mt5Deals) await db.mt5Deals.bulkPut(b.mt5Deals);
     await db.accounts.bulkPut(b.accounts);
     await db.deals.bulkPut(b.deals);
     await db.cashflows.bulkPut(b.cashflows);
